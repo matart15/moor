@@ -155,7 +155,10 @@ pub fn validate_definition(def: &AdapterDefinition) -> Result<(), String> {
             // A container-side *approved* typed-argv executor is required. Never
             // delegate to an unrestricted run_command or a native Mac shell.
             if bridge_server_id.is_empty()
-                || bridge_tool_name != "execute_approved_cli"
+                || !matches!(
+                    bridge_tool_name.as_str(),
+                    "execute_approved_cli" | "moor_cli__execute_approved_cli"
+                )
                 || approval_id.trim().is_empty()
                 || approval_id.len() > 200
             {
@@ -736,6 +739,54 @@ mod tests {
             *bridge_tool_name = "run_command".into();
         }
         assert!(validate_definition(&cli).is_err());
+    }
+
+    #[test]
+    fn controller_local_coder_proxy_accepts_only_pinned_cli_tool_name() {
+        let mut definition = cli();
+        if let AdapterKind::Cli {
+            bridge_tool_name, ..
+        } = &mut definition.adapter
+        {
+            *bridge_tool_name = "moor_cli__execute_approved_cli".into();
+        }
+        assert!(validate_definition(&definition).is_ok());
+        if let AdapterKind::Cli {
+            bridge_tool_name, ..
+        } = &mut definition.adapter
+        {
+            *bridge_tool_name = "moor_cli__run_command".into();
+        }
+        assert!(validate_definition(&definition).is_err());
+    }
+
+    #[test]
+    fn existing_controller_diagnostics_contract_is_valid() {
+        let definition = AdapterDefinition {
+            name: "Moor Dev diagnostics".into(),
+            tool_name: "diagnose_moor".into(),
+            description: "Read approved sanitized diagnostics".into(),
+            input_schema: json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
+            risk_level: "safe".into(),
+            adapter: AdapterKind::Cli {
+                bridge_server_id: "controller-bridge".into(),
+                bridge_tool_name: "moor_cli__execute_approved_cli".into(),
+                executable: "/workspace/specdest-company/tools/controller/scripts/internal/host-cli-client.py".into(),
+                working_directory: "/workspace/specdest-company/tools/controller".into(),
+                fixed_args: vec!["moor-dev".into(), "nps".into(), "local.diagnoseMoor".into()],
+                argument_fields: vec![],
+                approval_id: "moor-dev-diagnostics".into(),
+                timeout_ms: 30000,
+                max_output_bytes: 16384,
+            },
+        };
+        validate_definition(&definition).expect("approved Controller diagnostics must be valid");
+        let arguments = cli_bridge_arguments(&definition, &json!({})).unwrap();
+        assert_eq!(arguments["approvalId"], "moor-dev-diagnostics");
+        assert_eq!(
+            arguments["argv"],
+            json!(["moor-dev", "nps", "local.diagnoseMoor"])
+        );
     }
 
     fn cli() -> AdapterDefinition {

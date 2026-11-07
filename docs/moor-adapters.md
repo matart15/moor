@@ -121,3 +121,48 @@ status and safe error categories; raw API/CLI body content and credentials are
 not stored in audit results. This code does not modify Base OAuth, bridge
 pairing, MCP-to-MCP transport, existing search/ranking modules or the native
 macOS installation.
+
+### Controller / Mac Local Coder approved CLI integration
+
+Controller now includes a Docker-side, stdio `execute_approved_cli` MCP bridge
+(`tools/controller/scripts/internal/moor-approved-cli-mcp.py`) that invokes
+**only** the already-authorized `moor-dev nps local.diagnoseMoor` host gateway
+operation. It is registered as the allowlisted `moor_cli` upstream in the
+Mac Local Coder MCP runtime. Moor accepts its proxied MCP tool name
+`moor_cli__execute_approved_cli`. The permitted adapter definition is:
+
+```json
+{
+  "name": "Moor Dev diagnostics",
+  "toolName": "diagnose_moor",
+  "description": "Read the approved, sanitized Moor Dev diagnostics",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "riskLevel": "safe",
+  "adapter": {
+    "kind": "cli",
+    "bridgeServerId": "MOOR_SERVER_ID_FOR_RESTRICTED_CONTROLLER_BRIDGE",
+    "bridgeToolName": "moor_cli__execute_approved_cli",
+    "executable": "/workspace/specdest-company/tools/controller/scripts/internal/host-cli-client.py",
+    "workingDirectory": "/workspace/specdest-company/tools/controller",
+    "fixedArgs": ["moor-dev", "nps", "local.diagnoseMoor"],
+    "argumentFields": [],
+    "approvalId": "moor-dev-diagnostics",
+    "timeoutMs": 30000,
+    "maxOutputBytes": 16384
+  }
+}
+```
+
+**Security boundary:** The current Local Coder MCP endpoint also has generic
+coding tools, and its URL embeds a full-access bearer token. Do **not** register
+that unrestricted endpoint in Moor, place its token in Moor's SQLite database,
+or grant it to agent profiles. Docker → Local Coder MCP proxy → approved host
+CLI diagnostics has been tested live; attaching a _restricted and separately
+authenticated_ MCP endpoint to Moor requires a safe isolated transport first.
+No generic command execution or additional host commands were authorized.
+See Controller `docs/operations/moor-approved-cli.md`.
