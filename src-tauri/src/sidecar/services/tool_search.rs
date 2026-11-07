@@ -31,7 +31,7 @@ const RERANK_SHORTLIST: usize = 40;
 /// 策展模式下注入的检索元工具。名字只有单个下划线，与 `{slug}__{tool}` 不冲突。
 pub const SEARCH_TOOL_NAME: &str = "moor_search_tools";
 
-const DEFAULT_LIMIT: usize = 10;
+const DEFAULT_LIMIT: usize = 3;
 /// 元工具 schema 与运行时夹取上限共用的上限。
 pub const MAX_SEARCH_LIMIT: usize = 50;
 
@@ -315,8 +315,6 @@ fn snapshot_key(
             profile,
             params.get("query"),
             params.get("server"),
-            config.tool_ranking_provider,
-            config.tool_ranking_model,
             config.tool_ranking_credential_ref,
             config.tool_ranking_timeout_ms
         ])
@@ -430,6 +428,17 @@ mod tests {
         );
         assert_eq!(hits, 1);
         assert_eq!(payload["tools"][0]["name"], "alpha__search_issues");
+    }
+
+    #[test]
+    fn returns_three_tools_by_default_with_more_available() {
+        let catalog: Vec<_> = (0..7)
+            .map(|index| entry(&format!("tool{index}"), None))
+            .collect();
+        let (first, hits) = search_catalog(&catalog, &json!({}), &HashMap::new());
+        assert_eq!(hits, 7);
+        assert_eq!(first["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(first["nextCursor"], "3");
     }
 
     #[test]

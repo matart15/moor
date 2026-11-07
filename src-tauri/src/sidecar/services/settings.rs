@@ -115,8 +115,8 @@ pub fn default_settings() -> Settings {
             mcp_health_checks_enabled: false,
             mcp_health_check_interval_seconds: 60,
             tool_ranking_enabled: false,
-            tool_ranking_provider: "openrouter".to_string(),
-            tool_ranking_model: String::new(),
+            tool_ranking_provider: "jev".to_string(),
+            tool_ranking_model: "typesafe/jev-1.13".to_string(),
             tool_ranking_credential_ref: String::new(),
             tool_ranking_timeout_ms: TOOL_RANKING_TIMEOUT_MS_DEFAULT,
         },
@@ -327,10 +327,13 @@ fn setting_at<'a>(value: &'a Value, dotted: &str) -> Option<&'a Value> {
 }
 
 fn validate_settings_value(value: &Value) -> Result<(), String> {
-    if setting_at(value, "advanced.toolRankingProvider").and_then(Value::as_str)
-        != Some("openrouter")
-    {
-        return Err("advanced.toolRankingProvider must be openrouter".into());
+    // Accept legacy saved provider=openrouter settings to preserve existing
+    // Keychain credentials. The ranking code always calls the fixed Jev API.
+    if !matches!(
+        setting_at(value, "advanced.toolRankingProvider").and_then(Value::as_str),
+        Some("jev" | "openrouter")
+    ) {
+        return Err("advanced.toolRankingProvider must be jev".into());
     }
     for key in [
         "advanced.toolRankingModel",
@@ -591,16 +594,16 @@ mod tests {
     fn tool_ranking_defaults_are_opt_in_and_validate_config() {
         let defaults = default_settings();
         assert!(!defaults.advanced.tool_ranking_enabled);
-        assert_eq!(defaults.advanced.tool_ranking_provider, "openrouter");
-        assert!(defaults.advanced.tool_ranking_model.is_empty());
+        assert_eq!(defaults.advanced.tool_ranking_provider, "jev");
+        assert_eq!(defaults.advanced.tool_ranking_model, "typesafe/jev-1.13");
         assert!(defaults.advanced.tool_ranking_credential_ref.is_empty());
         let patched = merge_settings_value(
             defaults,
             serde_json::json!({
                 "advanced": {
                     "toolRankingEnabled": true,
-                    "toolRankingProvider": "openrouter",
-                    "toolRankingModel": "vendor/verified-model",
+                    "toolRankingProvider": "jev",
+                    "toolRankingModel": "typesafe/jev-1.13",
                     "toolRankingCredentialRef": "moor-openrouter",
                     "toolRankingTimeoutMs": 2500
                 }

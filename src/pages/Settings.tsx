@@ -317,7 +317,6 @@ function AdvancedSection({
   const [bridgeFailures, setBridgeFailures] = useState(0);
   const [secretConfigured, setSecretConfigured] = useState(false);
   const [bridgeSaving, setBridgeSaving] = useState(false);
-  const [rankingModel, setRankingModel] = useState(settings.advanced.toolRankingModel);
   const [rankingRef, setRankingRef] = useState(settings.advanced.toolRankingCredentialRef);
   const [rankingTimeout, setRankingTimeout] = useState(
     String(settings.advanced.toolRankingTimeoutMs),
@@ -373,22 +372,15 @@ function AdvancedSection({
     }
   };
   useEffect(() => {
-    setRankingModel(settings.advanced.toolRankingModel);
     setRankingRef(settings.advanced.toolRankingCredentialRef);
     setRankingTimeout(String(settings.advanced.toolRankingTimeoutMs));
-  }, [
-    settings.advanced.toolRankingModel,
-    settings.advanced.toolRankingCredentialRef,
-    settings.advanced.toolRankingTimeoutMs,
-  ]);
+  }, [settings.advanced.toolRankingCredentialRef, settings.advanced.toolRankingTimeoutMs]);
   const saveRanking = async () => {
     setRankingSaving(true);
     onError(null);
     try {
       await updateSettings({
         advanced: {
-          toolRankingProvider: "openrouter",
-          toolRankingModel: rankingModel.trim(),
           toolRankingCredentialRef: rankingRef.trim(),
           toolRankingTimeoutMs: Number(rankingTimeout),
         },
@@ -673,8 +665,8 @@ function AdvancedSection({
       <Card>
         <CardContent className="p-2 divide-y divide-[var(--fg-06)]">
           <SettingRow
-            label="Jev-assisted Tool Ranking (OpenRouter)"
-            description="Optional. Sends the query and short descriptions of authorized tools to OpenRouter; disabled by default. No tool schemas or instructions are sent."
+            label="Jev Tool Ranking"
+            description="Uses Jev typed decisions to rank authorized tools; no chat LLM. Returns 3 tools by default. Disabled by default."
           >
             <Switch
               checked={settings.advanced.toolRankingEnabled}
@@ -687,17 +679,11 @@ function AdvancedSection({
           </SettingRow>
           <div className="px-4 py-3 space-y-2">
             <p className="text-xs text-[var(--fg-45)]">
-              Provider: OpenRouter. Enter a model ID and save your API key to the native system
-              Keychain. The key is never stored in settings or displayed after saving. Ranking
-              remains disabled until you enable it.
+              Jev model: typesafe/jev-1.13 (fixed). Save your OpenRouter API key in macOS Keychain
+              to access Jev Decisions API. No general-purpose LLM is used. Ranking remains disabled
+              until you enable it.
             </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              <Input
-                aria-label="OpenRouter model ID"
-                placeholder="OpenRouter model ID"
-                value={rankingModel}
-                onChange={(event) => setRankingModel(event.target.value)}
-              />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               <Input
                 aria-label="Keychain credential reference"
                 placeholder="Keychain credential reference"
