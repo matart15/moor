@@ -16,6 +16,7 @@ pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/settings", get(get_settings).patch(update_settings))
         .route("/api/settings/reset", post(reset_settings))
+        .route("/api/settings/tool-ranking/test", post(test_jev_ranking))
         .route(
             "/api/settings/tool-ranking/credential",
             get(get_ranking_credential).post(save_ranking_credential),
@@ -74,6 +75,16 @@ async fn get_ranking_credential(
             .map_err(AppError::internal)?;
     Ok(Json(
         serde_json::json!({ "configured": configured, "reference": reference }),
+    ))
+}
+
+// Only an authenticated owner can trigger the opt-in paid Jev connectivity check.
+// Return a boolean; provider responses and Keychain secrets never leave Moor.
+async fn test_jev_ranking(State(state): State<Arc<AppState>>) -> Result<Json<Value>, AppError> {
+    let settings = settings_store::get_settings(&state.db).map_err(AppError::internal)?;
+    let working = jev_ranker::probe(&settings.advanced).await;
+    Ok(Json(
+        serde_json::json!({"connected": working, "provider": "jev"}),
     ))
 }
 

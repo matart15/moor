@@ -324,6 +324,8 @@ function AdvancedSection({
   const [rankingSaving, setRankingSaving] = useState(false);
   const [rankingKey, setRankingKey] = useState("");
   const [rankingKeySaving, setRankingKeySaving] = useState(false);
+  const [jevTesting, setJevTesting] = useState(false);
+  const [jevTestResult, setJevTestResult] = useState<string | null>(null);
   const [rankingKeyStatus, setRankingKeyStatus] = useState<{
     configured: boolean;
     reference: string;
@@ -347,6 +349,29 @@ function AdvancedSection({
       active = false;
     };
   }, [settings.advanced.toolRankingCredentialRef]);
+  const testJev = async () => {
+    setJevTesting(true);
+    setJevTestResult(null);
+    try {
+      const runtime = await getApiRuntime();
+      const response = await fetch(`${runtime.baseUrl}/api/settings/tool-ranking/test`, {
+        method: "POST",
+        headers: buildApiHeaders(runtime),
+      });
+      if (!response.ok) throw new Error("Jev connectivity test failed");
+      const result = (await response.json()) as { connected: boolean };
+      setJevTestResult(
+        result.connected
+          ? "Jev Decisions API connected and returned valid typed tool choices."
+          : "Jev test failed. Check the Keychain API key, network access, and timeout.",
+      );
+    } catch (error) {
+      setJevTestResult(getErrorMessage(error, "Jev connectivity test failed"));
+    } finally {
+      setJevTesting(false);
+    }
+  };
+
   const saveRankingKey = async () => {
     setRankingKeySaving(true);
     onError(null);
@@ -726,7 +751,20 @@ function AdvancedSection({
                   : `No API key saved in Keychain (account: ${rankingKeyStatus.reference})`
                 : "Keychain status unavailable"}
             </p>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center gap-2 justify-end">
+              {jevTestResult && (
+                <p role="status" className="text-xs text-[var(--fg-55)] flex-1">
+                  {jevTestResult}
+                </p>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={jevTesting || rankingKeySaving}
+                onClick={() => void testJev()}
+              >
+                {jevTesting ? "Testing Jev..." : "Test Jev"}
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"

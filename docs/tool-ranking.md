@@ -32,4 +32,7 @@ authorized tools follow deterministic order. A five-minute, profile-scoped
 ranked snapshot stabilizes cursor pagination. Network and parsing errors return
 local results; no automatic switch to an LLM is permitted.
 
+The **Test Jev** button in Settings triggers one explicit check against the
+Decisions API with synthetic tools; it reports only success/failure. It does
+not require the ranking toggle to be enabled. The test can incur an API charge.
 Automated tests use mock response bodies, never real paid Jev requests.

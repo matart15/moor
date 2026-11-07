@@ -9,6 +9,14 @@ Base configuration or OAuth pairing is required.
 
 ## Manage adapters
 
+Use **Moor Dev → Servers → API-to-MCP** to create, edit, or delete API tools
+using validated JSON definitions. Authenticated APIs can save a Bearer token to
+the macOS Keychain from the same editor; the resulting `credentialRef` is
+inserted into the definition without persisting the plaintext token. Existing
+CLI adapters are visible but not editable here, because they require separately
+approved typed-argv container execution. The REST interface below remains
+available for owner-managed automation.
+
 `/api/adapters` is an owner-only REST management resource protected by Moor's
 existing loopback Host and `X-Moor-Token` checks.
 

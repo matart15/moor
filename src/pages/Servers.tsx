@@ -30,6 +30,7 @@ import { FileJson, GripVertical, Plus, RefreshCw, ScanSearch, Search } from "luc
 import { cn, getErrorMessage } from "@/lib/utils";
 import { AddServerForm } from "./servers/AddServerForm";
 import { ConfigImportPanel } from "./servers/ConfigImportPanel";
+import { AdapterManager } from "./servers/AdapterManager";
 import type { Server } from "@moor/types";
 
 type ServerActionMap = ReturnType<typeof useServers>["serverActions"];
@@ -141,6 +142,7 @@ export function Servers() {
   }, [servers, search, statusFilter]);
   const isFiltered = search.trim().length > 0 || statusFilter !== "all";
   const [showJsonImport, setShowJsonImport] = useState(false);
+  const [showAdapters, setShowAdapters] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const importState = useConfigImport();
   const sensors = useSensors(
@@ -204,6 +206,10 @@ export function Servers() {
               <FileJson className="h-4 w-4 mr-2" />
               {t("Import JSON")}
             </Button>
+            <Button variant="outline" onClick={() => setShowAdapters((current) => !current)}>
+              <FileJson className="h-4 w-4 mr-2" />
+              API-to-MCP
+            </Button>
             <Button variant="outline" onClick={handleScan}>
               <ScanSearch className="h-4 w-4 mr-2" />
               {t("Scan Configs")}
@@ -256,6 +262,8 @@ export function Servers() {
         showJsonImport={showJsonImport}
         onCloseJsonImport={() => setShowJsonImport(false)}
       />
+
+      {showAdapters && <AdapterManager onChanged={() => void refresh()} />}
 
       {/* Add Server Form */}
       {showAdd && <AddServerForm onAdd={handleAdd} onClose={() => setShowAdd(false)} />}

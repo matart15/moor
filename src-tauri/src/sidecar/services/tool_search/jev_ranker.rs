@@ -173,6 +173,38 @@ pub(super) async fn rank(
     .flatten()
 }
 
+/// Explicit, read-only connectivity test using synthetic tool descriptions.
+/// No real catalog, user search query, credentials or response body is exposed.
+pub(crate) async fn probe(settings: &AdvancedSettings) -> bool {
+    let candidates = [
+        ToolCatalogEntry {
+            server_id: "probe".into(),
+            server_name: "Example".into(),
+            tool_name: "list".into(),
+            exposed_name: "example__list".into(),
+            description: Some("List example resources".into()),
+            input_schema: None,
+            risk_level: "safe".into(),
+        },
+        ToolCatalogEntry {
+            server_id: "probe".into(),
+            server_name: "Example".into(),
+            tool_name: "status".into(),
+            exposed_name: "example__status".into(),
+            description: Some("Check example resource status".into()),
+            input_schema: None,
+            risk_level: "safe".into(),
+        },
+    ];
+    rank(
+        "Check the status of an example resource",
+        &[&candidates[0], &candidates[1]],
+        settings,
+    )
+    .await
+    .is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
