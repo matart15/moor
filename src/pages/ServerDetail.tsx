@@ -40,6 +40,7 @@ import {
 import { useEditSession } from "@/hooks/useEditSession";
 import { findDuplicateHeaderKeys, type EditForm } from "@/lib/server-form";
 import { resolveDisplayStatus } from "@/lib/server-status";
+import { displayServerEndpoint, isSensitiveServerEndpoint } from "@/lib/server-endpoint";
 import { cn } from "@/lib/utils";
 import type { ConnectionType, RiskLevel } from "@moor/types";
 
@@ -106,6 +107,7 @@ export function ServerEditFields({ form, connectionType, onChange }: ServerEditF
             <Input
               placeholder={t("e.g., http://localhost:3000/mcp")}
               value={form.url}
+              type={isSensitiveServerEndpoint(form.url) ? "password" : "text"}
               onChange={(e) => onChange({ ...form, url: e.target.value })}
             />
           </div>
@@ -124,7 +126,12 @@ export function ServerEditFields({ form, connectionType, onChange }: ServerEditF
       )}
       <div className="space-y-1.5">
         <Label>{t("Agent Instructions")}</Label>
-        <Textarea value={form.instructions ?? ""} onChange={(e) => onChange({ ...form, instructions: e.target.value })} rows={3} placeholder="Guidance for this MCP server" />
+        <Textarea
+          value={form.instructions ?? ""}
+          onChange={(e) => onChange({ ...form, instructions: e.target.value })}
+          rows={3}
+          placeholder="Guidance for this MCP server"
+        />
       </div>
       <div className="space-y-1.5">
         <Label>{t("Environment Variables")}</Label>
@@ -210,7 +217,7 @@ export function ServerDetail() {
   const commandText =
     server.connectionType === "stdio"
       ? `${server.command || ""} ${server.args?.join(" ") || ""}`.trim()
-      : server.url || "";
+      : displayServerEndpoint(server.url || "");
 
   const envEntries = server.env ? Object.entries(server.env) : [];
   const headerEntries = server.headers ? Object.entries(server.headers) : [];
@@ -367,7 +374,12 @@ export function ServerDetail() {
               </div>
 
               {server.instructions && (
-                <div><label className="font-headline text-xs text-[var(--fg-50)] mb-2 block">{t("Agent Instructions")}</label><p className="text-sm whitespace-pre-wrap">{server.instructions}</p></div>
+                <div>
+                  <label className="font-headline text-xs text-[var(--fg-50)] mb-2 block">
+                    {t("Agent Instructions")}
+                  </label>
+                  <p className="text-sm whitespace-pre-wrap">{server.instructions}</p>
+                </div>
               )}
               {envEntries.length > 0 && (
                 <div>

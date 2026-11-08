@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { Server } from "@moor/types";
+import { displayServerEndpoint } from "@/lib/server-endpoint";
 import { resolveDisplayStatus, type ServerAction } from "@/lib/server-status";
 import { useLockedMutation } from "@/hooks/useLockedMutation";
 import { cn, getErrorMessage } from "@/lib/utils";
@@ -61,7 +62,7 @@ interface ServerCardProps {
 function getCommandPreview(server: Server): string {
   return server.connectionType === "stdio"
     ? `${server.command || ""} ${(server.args || []).join(" ")}`.trim()
-    : server.url || "";
+    : displayServerEndpoint(server.url || "");
 }
 
 function ServerAvatar({ isRunning, isError }: { isRunning: boolean; isError: boolean }) {

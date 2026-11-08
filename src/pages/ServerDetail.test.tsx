@@ -54,6 +54,17 @@ describe("ServerDetail", () => {
     expect(markup).not.toContain(">Working Directory<");
   });
 
+  it("masks token-bearing HTTP URLs when editing an existing connection", () => {
+    const markup = renderToStaticMarkup(
+      <ServerEditFields
+        form={{ ...baseForm, command: "", url: "http://127.0.0.1:8788/mcp/private-token" }}
+        connectionType="http"
+        onChange={() => undefined}
+      />,
+    );
+    expect(markup).toContain('type="password"');
+  });
+
   it("does not mark equivalent key-value rows dirty because of row order", () => {
     const baseline: EditForm = {
       ...baseForm,

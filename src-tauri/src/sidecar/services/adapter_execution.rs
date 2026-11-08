@@ -825,6 +825,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn authenticated_get_api_adapter_maps_query_and_bearer_without_leaking_secrets() {
+        use axum::{extract::Query, http::HeaderMap, routing::get, Json};
+        let app = Router::new().route(
+            "/health",
+            get(
+                |headers: HeaderMap,
+                 Query(query): Query<std::collections::HashMap<String, String>>| async move {
+                    let bearer_is_valid =
+                        headers.get("authorization").and_then(|v| v.to_str().ok())
+                            == Some("Bearer test-only-secret");
+                    let service = query.get("service").cloned().unwrap_or_default();
+                    Json(json!({"authorized":bearer_is_valid,"service":service}))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut def = api(&format!("http://{address}"), "GET");
+        if let AdapterKind::Api {
+            path,
+            query_fields,
+            body_fields,
+            ..
+        } = &mut def.adapter
+        {
+            *path = "/health".into();
+            query_fields.insert("value".into(), "service".into());
+            body_fields.clear();
+        }
+        validate_definition(&def).unwrap();
+        let result = execute_api(&def, &json!({"value":"status"}), Some("test-only-secret"))
+            .await
+            .unwrap();
+        let response: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(response, json!({"authorized":true,"service":"status"}));
+        assert!(!result.to_string().contains("test-only-secret"));
+        assert!(validate_arguments(
+            &def.input_schema,
+            &json!({"value":"status","url":"http://evil"})
+        )
+        .is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn http_api_maps_json_and_bounds_errors_timeouts_and_response() {
         let app = Router::new().route(
             "/update",
