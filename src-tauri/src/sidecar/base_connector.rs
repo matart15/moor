@@ -94,8 +94,12 @@ const PAIRED_KEYCHAIN_ACCOUNT: &str = "paired-connection-secret";
 fn paired_secret() -> Result<String, String> {
     let entry = keyring::Entry::new(KEYCHAIN_SERVICE, PAIRED_KEYCHAIN_ACCOUNT)
         .map_err(|_| "System credential store unavailable".to_string())?;
-    if let Ok(value) = entry.get_password() {
-        return Ok(value);
+    match entry.get_password() {
+        Ok(value) => return Ok(value),
+        Err(keyring::Error::NoEntry) => {}
+        // A locked Keychain or denied access is not an absent secret.
+        // Never replace the existing pairing identity on access errors.
+        Err(_) => return Err("System credential store unavailable".to_string()),
     }
     let secret = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
     entry
@@ -235,6 +239,11 @@ async fn process(
     Ok(())
 }
 pub async fn run(state: Arc<AppState>, status: BridgeStatus) {
+    // Reconnect using an already retrieved secret instead of prompting Keychain
+    // again after every Convex retry. Do not retry an access-denied read in a
+    // prompt loop; restart Moor after correcting Keychain authorization.
+    let mut cached_secret: Option<(bool, String)> = None;
+    let mut keychain_unavailable_mode: Option<bool> = None;
     loop {
         let config = settings::get_settings(&state.db).ok().map(|s| s.bridge);
         let Some(config) = config.filter(|s| s.enabled && !s.deployment_url.is_empty()) else {
@@ -245,13 +254,20 @@ pub async fn run(state: Arc<AppState>, status: BridgeStatus) {
             tokio::time::sleep(Duration::from_secs(5)).await;
             continue;
         };
-        let secret = match if config.paired {
-            paired_secret()
-        } else {
-            load_secret()
-        } {
+        if keychain_unavailable_mode == Some(config.paired) {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            continue;
+        }
+        keychain_unavailable_mode = None;
+        let secret_result = match &cached_secret {
+            Some((paired, secret)) if *paired == config.paired => Ok(secret.clone()),
+            _ if config.paired => paired_secret(),
+            _ => load_secret(),
+        };
+        let secret = match secret_result {
             Ok(secret) => secret,
             Err(_) => {
+                keychain_unavailable_mode = Some(config.paired);
                 let mut health = status.write().await;
                 health.connection = if config.paired {
                     "Pairing credential unavailable"
@@ -266,6 +282,7 @@ pub async fn run(state: Arc<AppState>, status: BridgeStatus) {
                 continue;
             }
         };
+        cached_secret = Some((config.paired, secret.clone()));
         {
             let mut health = status.write().await;
             health.connection = "Connecting".into();

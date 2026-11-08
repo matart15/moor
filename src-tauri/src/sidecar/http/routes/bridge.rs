@@ -1,6 +1,7 @@
 use crate::sidecar::{
     base_connector,
     http::{app_error::AppError, AppState},
+    services::settings,
 };
 use axum::{
     extract::State,
@@ -23,9 +24,14 @@ struct Status {
     secret_configured: bool,
 }
 async fn status(State(state): State<Arc<AppState>>) -> Json<Status> {
+    // Settings polls this endpoint. OAuth pairing never uses the legacy
+    // connection secret, so do not provoke a Keychain prompt on each poll.
+    let legacy_mode = settings::get_settings(&state.db)
+        .map(|settings| !settings.bridge.paired)
+        .unwrap_or(false);
     Json(Status {
         health: state.bridge_status.read().await.clone(),
-        secret_configured: base_connector::has_secret(),
+        secret_configured: legacy_mode && base_connector::has_secret(),
     })
 }
 #[derive(Deserialize)]
