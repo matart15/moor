@@ -9,6 +9,12 @@ describe("server endpoint display", () => {
     expect(displayServerEndpoint(endpoint)).not.toContain("private-bearer-token");
   });
 
+  it("does not hide the standard Google Drive MCP API version", () => {
+    const url = "https://drivemcp.googleapis.com/mcp/v1";
+    expect(displayServerEndpoint(url)).toBe(url);
+    expect(isSensitiveServerEndpoint(url)).toBe(false);
+  });
+
   it("redacts query credentials and URL userinfo", () => {
     const visible = displayServerEndpoint("https://name:pass@example.com/mcp?token=abc&mode=read");
     expect(visible).not.toContain("pass");

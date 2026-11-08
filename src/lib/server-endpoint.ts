@@ -9,7 +9,7 @@ export function displayServerEndpoint(raw: string): string {
       changed = true;
     }
     // Local Coder uses /mcp/<bearer-token> instead of an Authorization header.
-    if (/^\/mcp\/[^/]+\/?$/.test(parsed.pathname)) {
+    if (/^\/mcp\/(?!v\d+\/?$)[^/]+\/?$/.test(parsed.pathname)) {
       parsed.pathname = "/mcp/[redacted]";
       changed = true;
     }

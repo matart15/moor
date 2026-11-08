@@ -306,7 +306,9 @@ export function ServerDetail() {
       </div>
 
       {/* Configuration */}
-      {server.connectionType === "http" && <ServerAuthorization serverId={server.id} />}
+      {server.connectionType === "http" && server.name !== "controller_local_coder" && (
+        <ServerAuthorization serverId={server.id} />
+      )}
       <ServerHealth serverId={server.id} running={server.status === "running"} />
       <Card>
         <CardHeader className="pb-3">

@@ -1377,7 +1377,10 @@ impl ServerAuthorization {
                         .json::<AuthorizationServerMetadata>()
                         .await
                         .map_err(|_| "Invalid authorization server metadata")?;
-                    if metadata.issuer != issuer {
+                    // Some providers (including Google) advertise a root issuer
+                    // ending in `/` while their metadata omits that final slash.
+                    // Do not relax any other issuer component.
+                    if !issuer_matches_metadata(issuer, &metadata.issuer) {
                         return Err("Authorization server issuer mismatch".into());
                     }
                     return Ok(metadata);
@@ -1773,6 +1776,42 @@ fn random_url_safe(bytes: usize) -> Result<String, String> {
     let mut buffer = vec![0u8; bytes];
     getrandom::getrandom(&mut buffer).map_err(|error| error.to_string())?;
     Ok(URL_SAFE_NO_PAD.encode(buffer))
+}
+
+fn issuer_matches_metadata(discovered_issuer: &str, metadata_issuer: &str) -> bool {
+    discovered_issuer.trim_end_matches('/') == metadata_issuer.trim_end_matches('/')
+}
+
+#[cfg(test)]
+mod oauth_issuer_compat_tests {
+    use super::issuer_matches_metadata;
+
+    #[test]
+    fn accepts_google_root_issuer_with_optional_trailing_slash() {
+        assert!(issuer_matches_metadata(
+            "https://accounts.google.com/",
+            "https://accounts.google.com"
+        ));
+        assert!(issuer_matches_metadata(
+            "https://accounts.google.com",
+            "https://accounts.google.com/"
+        ));
+    }
+
+    #[test]
+    fn does_not_accept_different_issuer_hosts_schemes_or_paths() {
+        for rejected in [
+            "https://evil.example",
+            "http://accounts.google.com",
+            "https://accounts.google.com/tenant",
+            "https://accounts.google.com?different=true",
+        ] {
+            assert!(!issuer_matches_metadata(
+                "https://accounts.google.com/",
+                rejected
+            ));
+        }
+    }
 }
 
 fn validate_oauth_http_url(url: &Url) -> Result<(), String> {
