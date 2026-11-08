@@ -10,20 +10,19 @@ EXPECTED_ID='com.specdest.moor-dev'
 [[ -f "$SOURCE/Contents/MacOS/moor" ]] || { echo 'Moor Dev executable missing.' >&2; exit 1; }
 actual_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SOURCE/Contents/Info.plist")"
 [[ "$actual_id" == "$EXPECTED_ID" ]] || { echo 'Unexpected bundle ID; refusing installation.' >&2; exit 1; }
-# Use a persistent, locally created signing identity when available. Ad-hoc
-# signatures change after rebuilds and can cause repeated macOS Keychain prompts.
-# Never create, export, or change trust for a signing key automatically.
+# Pin the exact existing certificate, never a potentially ambiguous display
+# name. An ad-hoc fallback would silently invalidate Keychain app trust.
+# Do not create or change certificates, trust settings, or credentials.
 LOCAL_SIGNING_IDENTITY='Moor Dev Local Signing'
-SIGNING_IDENTITY='-'
 IDENTITIES="$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null || true)"
-if [[ "$IDENTITIES" == *"\"$LOCAL_SIGNING_IDENTITY\""* ]]; then
-  SIGNING_IDENTITY="$LOCAL_SIGNING_IDENTITY"
-  echo 'Using persistent Moor Dev local signing identity.'
-else
-  echo 'No Moor Dev Local Signing identity found; using ad-hoc signing.' >&2
-  echo 'Ad-hoc signing can trigger repeated Keychain prompts after each rebuild.' >&2
-  echo 'See docs/base-connector.md for one-time local signing setup.' >&2
+SIGNING_HASHES="$(printf '%s\n' "$IDENTITIES" | /usr/bin/sed -nE '/"Moor Dev Local Signing"/s/^[[:space:]]*[0-9]+\) ([[:xdigit:]]{40}) .*$/\1/p')"
+if [[ "$(printf '%s\n' "$SIGNING_HASHES" | /usr/bin/grep -cE '^[[:xdigit:]]{40}$' || true)" != 1 ]]; then
+  echo 'Expected exactly one valid Moor Dev Local Signing identity. Refusing ad-hoc or ambiguous signing.' >&2
+  exit 1
 fi
+SIGNING_IDENTITY="$SIGNING_HASHES"
+SIGNING_HASH_LOWER="$(printf '%s' "$SIGNING_IDENTITY" | /usr/bin/tr 'A-F' 'a-f')"
+echo 'Using pinned Moor Dev local signing certificate.'
 mkdir -p "$HOME/Applications"
 STAGE="$(mktemp -d "$HOME/Applications/.moor-dev-install.XXXXXX")"
 BACKUP=""
@@ -33,6 +32,21 @@ trap cleanup EXIT
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$STAGE/Moor Dev.app/Contents/Info.plist")" == "$EXPECTED_ID" ]] || exit 1
 /usr/bin/codesign --force --deep --sign "$SIGNING_IDENTITY" "$STAGE/Moor Dev.app" || { echo 'Moor Dev signing failed.' >&2; exit 1; }
 /usr/bin/codesign --verify --deep --strict "$STAGE/Moor Dev.app" || { echo 'Staged app signature verification failed.' >&2; exit 1; }
+# A new binary must retain the same designated requirement as the installed
+# signed app. Otherwise Keychain will see a different application on reinstall.
+requirement() {
+  /usr/bin/codesign -dr - "$1" 2>&1 | /usr/bin/sed -n 's/^designated => //p'
+}
+STAGED_REQUIREMENT="$(requirement "$STAGE/Moor Dev.app")"
+[[ -n "$STAGED_REQUIREMENT" && "$STAGED_REQUIREMENT" == *"certificate leaf = H\"${SIGNING_HASH_LOWER}\""* ]] || {
+  echo 'Staged app does not use the expected signing certificate requirement.' >&2; exit 1;
+}
+if [[ -d "$DEST" ]] && /usr/bin/codesign -dv "$DEST" 2>&1 | /usr/bin/grep -Fxq "Authority=$LOCAL_SIGNING_IDENTITY"; then
+  PREVIOUS_REQUIREMENT="$(requirement "$DEST")"
+  [[ -n "$PREVIOUS_REQUIREMENT" && "$STAGED_REQUIREMENT" == "$PREVIOUS_REQUIREMENT" ]] || {
+    echo 'Signing requirement changed across reinstall; refusing to break Keychain trust.' >&2; exit 1;
+  }
+fi
 # Local, source-built development bundle only. Never disable Gatekeeper globally.
 /usr/bin/xattr -dr com.apple.quarantine "$STAGE/Moor Dev.app" 2>/dev/null || true
 if [[ -d "$DEST" ]]; then

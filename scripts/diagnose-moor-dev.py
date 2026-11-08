@@ -5,11 +5,45 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
+import hashlib
 import sys
 from urllib import error, request
 
 DATA = Path.home() / 'Library/Application Support/com.specdest.moor-dev'
 CATEGORIES = ('error', 'failed', 'timeout', 'unauthorized', 'oauth', 'disconnected', 'reconnect')
+
+APP = Path.home() / 'Applications/Moor Dev.app'
+
+
+def signing_diagnostics():
+    """Report safe code-signing metadata without inspecting Keychain credentials."""
+    result = {'installed': APP.is_dir()}
+    if not result['installed']:
+        return result
+    for args, key in [(['-dv', '--verbose=4'], 'details'), (['-dr', '-'], 'requirement')]:
+        try:
+            proc = subprocess.run(['/usr/bin/codesign', *args, str(APP)],
+                                  capture_output=True, text=True, timeout=8, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            result[key + 'Available'] = False
+            continue
+        result[key + 'Available'] = proc.returncode == 0
+        if proc.returncode != 0:
+            continue
+        lines = (proc.stderr + '\n' + proc.stdout).splitlines()
+        if key == 'details':
+            for field in ('Identifier', 'Authority', 'TeamIdentifier'):
+                values = [line.split('=', 1)[1] for line in lines if line.startswith(field + '=')]
+                if field == 'Authority':
+                    result['authorities'] = values[:5]
+                else:
+                    result[field[0].lower() + field[1:]] = values[0][:180] if values else None
+        else:
+            requirement = next((line.split('designated => ', 1)[1].strip() for line in lines if 'designated => ' in line), '')
+            result['designatedRequirement'] = requirement[:1500]
+            result['requirementSHA256'] = hashlib.sha256(requirement.encode()).hexdigest() if requirement else None
+    return result
 
 
 def api_get(path, token, port):
@@ -19,6 +53,7 @@ def api_get(path, token, port):
 
 
 def collect():
+    signing = signing_diagnostics()
     token_file = DATA / 'management-token'
     info = token_file.stat()
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
@@ -37,6 +72,7 @@ def collect():
     if not isinstance(mappings, dict):
         mappings = {}
     output = {
+        'signing': signing,
         'health': api_get('/api/health', token, port).get('status'),
         'bridge': {
             'enabled': bool(config.get('enabled')),
@@ -89,5 +125,6 @@ if __name__ == '__main__':
         print(json.dumps(collect(), indent=2))
     except (OSError, ValueError, TypeError, error.URLError, json.JSONDecodeError) as exc:
         # Never print exception details that may contain local paths or credentials.
-        print(json.dumps({'diagnostics': 'unavailable', 'errorType': type(exc).__name__}))
+        print(json.dumps({'diagnostics': 'unavailable', 'errorType': type(exc).__name__,
+                          'signing': signing_diagnostics()}))
         sys.exit(1)

@@ -84,9 +84,15 @@ Assistant → Create a Certificate**:
    items. Confirm the expected Moor Dev prompt and choose **Always Allow**.
    Subsequent builds with the unchanged certificate should retain that access.
 
-If the identity is missing, the installer retains the existing ad-hoc signing
-fallback and clearly warns that Keychain prompts may recur. This certificate
-is for local development only, **not** Apple Developer ID signing or notarization.
+The development installer now requires exactly one valid `Moor Dev Local Signing`
+certificate, pins its fingerprint, and compares the installed app's designated
+requirement to the replacement before installation. It **refuses** to fall back
+to ad-hoc signing or silently change signing requirements. Use the existing
+`nps local.diagnoseMoor` diagnostic to view signing metadata without reading
+Keychain secrets. A stable signing requirement prevents signature drift but does
+not itself repair access-control records for each stored Keychain credential.
+This certificate is for local development only, **not** Apple Developer ID
+signing or notarization.
 Do not disable Keychain protection, modify item access control lists in bulk,
 change Gatekeeper globally, or migrate stored secrets to plaintext.
 
