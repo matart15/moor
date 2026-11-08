@@ -46,6 +46,49 @@ def signing_diagnostics():
     return result
 
 
+
+# securityd emits OSStatus codes and trust/ACL reasons. Collect only fixed
+# categories/counts; never include log lines, account names or service strings.
+SECURITYD_MARKERS = {
+    'partition_mentions': ('partition list', 'partition_id', 'partition mismatch', 'partition access'),
+    'interaction_required': ('errSecInteractionNotAllowed', 'interaction not allowed'),
+    'authorization_denied': ('errSecAuthFailed', 'errSecUserCanceled', 'acl denied', 'authorization denied'),
+    'signature_mismatch': ('code requirement failed', 'requirement mismatch', 'signature mismatch'),
+    'keychain_locked': ('keychain is locked', 'keychain locked'),
+}
+
+
+def keychain_diagnostics():
+    result = {'available': False, 'windowMinutes': 180,
+              'categories': {name: 0 for name in SECURITYD_MARKERS},
+              'possibleMoorRelevantEvents': 0, 'partitionMentionsWithMoor': 0}
+    try:
+        completed = subprocess.run([
+            '/usr/bin/log', 'show', '--last', '3h', '--style', 'compact',
+            '--info', '--predicate',
+            'process == "securityd" OR process == "Moor Dev" OR process == "moor"',
+        ], capture_output=True, text=True, timeout=18, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        result['error'] = 'log_unavailable'
+        return result
+    if completed.returncode != 0:
+        result['error'] = 'log_access_denied_or_unavailable'
+        return result
+    result['available'] = True
+    for line in completed.stdout.splitlines():
+        lower = line.lower()
+        if not any(word in lower for word in ('keychain', 'credential', 'acl', 'partition', 'security', 'codesign', 'requirement')):
+            continue
+        if 'moor' in lower or 'com.specdest.moor-dev' in lower:
+            result['possibleMoorRelevantEvents'] += 1
+            if any(marker in lower for marker in ('partition list', 'partition_id', 'partition mismatch', 'partition access')):
+                result['partitionMentionsWithMoor'] += 1
+        for name, markers in SECURITYD_MARKERS.items():
+            if any(marker.lower() in lower for marker in markers):
+                result['categories'][name] += 1
+    return result
+
+
 def api_get(path, token, port):
     req = request.Request(f'http://127.0.0.1:{port}{path}', headers={'X-Moor-Token': token})
     with request.urlopen(req, timeout=5) as response:
@@ -54,6 +97,7 @@ def api_get(path, token, port):
 
 def collect():
     signing = signing_diagnostics()
+    keychain = keychain_diagnostics()
     token_file = DATA / 'management-token'
     info = token_file.stat()
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
@@ -73,6 +117,7 @@ def collect():
         mappings = {}
     output = {
         'signing': signing,
+        'keychain': keychain,
         'health': api_get('/api/health', token, port).get('status'),
         'bridge': {
             'enabled': bool(config.get('enabled')),
@@ -126,5 +171,6 @@ if __name__ == '__main__':
     except (OSError, ValueError, TypeError, error.URLError, json.JSONDecodeError) as exc:
         # Never print exception details that may contain local paths or credentials.
         print(json.dumps({'diagnostics': 'unavailable', 'errorType': type(exc).__name__,
-                          'signing': signing_diagnostics()}))
+                          'signing': signing_diagnostics(),
+                          'keychain': keychain_diagnostics()}))
         sys.exit(1)

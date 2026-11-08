@@ -116,3 +116,17 @@ allows only `local.installDev` and the read-only `local.diagnoseMoor` for
 `moor-dev`, with sufficient timeout for the native build. Diagnostics report
 sanitized bridge connection/assignment counts and server log categories without
 exposing OAuth credentials, agent identifiers, or raw logs. This one-time host policy step is not performed by a repo pull.
+
+### Keychain prompt investigation (2026-11-08)
+
+The approved read-only `nps local.diagnoseMoor` workflow now collects only
+**aggregate** macOS `securityd`/Moor log categories for the previous three
+hours, not raw logs or credential data. Signature identity remained stable.
+The initial broad log filter produced false positives. A stricter run found
+seven partition-related *mentions* but **none referencing Moor on the same
+line**, and no explicit authorization-denial, signature-mismatch, or locked
+Keychain events. These observations **do not establish** a partition failure
+or explain the six observed password prompts. The diagnostic does not read
+Keychain ACLs and cannot determine which item prompts. Do not disable Keychain
+protection, reset credentials, or modify partition lists based on these counts.
+The prompt recurrence remains unresolved pending correlated item-level evidence.
