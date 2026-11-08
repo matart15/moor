@@ -166,3 +166,20 @@ CLI diagnostics has been tested live; attaching a _restricted and separately
 authenticated_ MCP endpoint to Moor requires a safe isolated transport first.
 No generic command execution or additional host commands were authorized.
 See Controller `docs/operations/moor-approved-cli.md`.
+
+### Google Drive remote MCP (developer preview)
+
+Google's official remote MCP endpoint is
+`https://drivemcp.googleapis.com/mcp/v1`. Register it as a regular HTTPS MCP
+server in Moor; it is **not** an API-to-MCP adapter. Registration alone does
+not authorize access to any Drive data. The owner must enable the Drive MCP
+Developer Preview, create a Google Cloud OAuth client with the AI-agent option,
+and complete the per-server OAuth flow in Moor before starting the server and
+assigning specific agents. Do not reuse Google Drive app connector credentials.
+See [Google's official configuration instructions](https://developers.google.com/workspace/drive/api/guides/configure-mcp-server).
+
+API-to-MCP separately supports arbitrary configured HTTPS REST endpoints and
+requires an explicitly chosen API definition. The full owner-management
+create/execute/delete lifecycle has a local HTTP provider integration test
+(`http::adapter_e2e_tests`); that test does not substitute for validating the
+owner's real external API and credentials.

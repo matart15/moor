@@ -3,6 +3,8 @@ mod auth;
 pub mod routes;
 
 #[cfg(test)]
+mod adapter_e2e_tests;
+#[cfg(test)]
 mod oauth_regression_tests;
 
 use crate::sidecar::db::Database;
