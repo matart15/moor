@@ -19,7 +19,7 @@ prerequisite for implementing the architecture.
 ## Completion conditions
 
 1. Test every diagram path end-to-end using **authorized real client sessions**, rather than equating an MCP server's `running` status with working tools.
-2. Verify profile tool permissions before/after upstream catalog changes. Current per-profile **disabled-tool lists are not a persistent allowlist**, so a newly added upstream tool could become callable on an enabled server; keep generic Local Coder tool exposure restricted until corrected.
+2. Verify profile tool permissions before/after upstream catalog changes. On upstream discovery, newly introduced tool names are inserted atomically into every existing profile’s disabled list, including on first discovery. Existing grants are preserved and administrators can explicitly enable new tools in the profile UI. Verify this on the installed runtime before relying on it for sensitive servers. Profile assignments made **after** tool discovery still grant existing upstream tools by default; do not assign unrestricted Local Coder to any profile.
 3. Verify the Base OAuth client/profile mapping and the network tunnel for each intended client. Do not fabricate OAuth client IDs or auto-grant servers.
 4. Verify Jev availability with a configured credential, if the owner chooses to enable paid ranking. Local deterministic ranking is the supported keyless fallback.
 5. Check Moor management API health after installation and restart, and keep the fallback coder path operational even if Moor is down.

@@ -1,7 +1,7 @@
 use super::Database;
 use crate::sidecar::services::tool_risk::{classify, RiskLevel};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,6 +107,45 @@ impl<'a> ToolDiscoveryRepository<'a> {
                     .map_err(|e| e.to_string())?;
                 rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
             };
+            // Freeze each profile's existing grants before replacing the upstream
+            // catalog. Newly discovered names must be explicitly enabled via the
+            // existing profile tool controls, even for an already-enabled server.
+            let previously_discovered: HashSet<String> = {
+                let mut statement = conn.prepare(
+                    "SELECT tool_name FROM tool_discoveries WHERE server_id = ?1",
+                ).map_err(|e| e.to_string())?;
+                let names = statement.query_map([server_id], |row| row.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?
+                    .collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+                names
+            };
+            let new_names: Vec<&str> = tools.iter()
+                .map(|tool| tool.name.as_str())
+                .filter(|name| !previously_discovered.contains(*name))
+                .collect();
+            if !new_names.is_empty() {
+                let mut statement = conn.prepare(
+                    "SELECT profile_id, disabled_tools FROM profile_servers WHERE server_id = ?1",
+                ).map_err(|e| e.to_string())?;
+                let profiles = statement.query_map([server_id], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                }).map_err(|e| e.to_string())?
+                    .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+                for (profile_id, encoded) in profiles {
+                    // Invalid stored policy must fail closed, not reset the denylist.
+                    let mut disabled: Vec<String> = serde_json::from_str(&encoded)
+                        .map_err(|_| "Invalid stored tool permissions".to_string())?;
+                    for name in &new_names {
+                        if !disabled.iter().any(|item| item == name) {
+                            disabled.push((*name).to_string());
+                        }
+                    }
+                    conn.execute(
+                        "UPDATE profile_servers SET disabled_tools = ?1 WHERE profile_id = ?2 AND server_id = ?3",
+                        rusqlite::params![serde_json::to_string(&disabled).map_err(|e| e.to_string())?, profile_id, server_id],
+                    ).map_err(|e| e.to_string())?;
+                }
+            }
             conn.execute(
                 "DELETE FROM tool_discoveries WHERE server_id = ?1",
                 [server_id],
@@ -227,6 +266,65 @@ mod tests {
             description: None,
             input_schema: None,
         }]
+    }
+
+    #[test]
+    fn newly_discovered_tools_are_denied_until_each_profile_explicitly_enables_them() {
+        let db = temp_db("new-tools-fail-closed");
+        insert_server(&db);
+        for profile in ["agent-a", "agent-b"] {
+            db.run(
+                "INSERT INTO profiles (id, name, is_active, created_at, updated_at) VALUES (?1, ?1, 0, '2026-01-01', '2026-01-01')",
+                &[&profile],
+            ).unwrap();
+            db.run(
+                "INSERT INTO profile_servers (profile_id, server_id, enabled, disabled_tools) VALUES (?1, 'server-1', 1, '[]')",
+                &[&profile],
+            ).unwrap();
+        }
+        let repo = ToolDiscoveryRepository::new(&db);
+        let first = vec![ToolInsert {
+            name: "read".into(),
+            description: None,
+            input_schema: None,
+        }];
+        repo.replace_tools_for_server("server-1", &first).unwrap();
+        // First discovery is also fail-closed for already assigned profiles.
+        for profile in ["agent-a", "agent-b"] {
+            let tools = repo.find_by_profile_id(profile).unwrap();
+            assert!(tools[0].disabled_tools.contains(&"read".to_string()));
+        }
+        db.run(
+            "UPDATE profile_servers SET disabled_tools = '[]' WHERE profile_id = 'agent-a'",
+            &[],
+        )
+        .unwrap();
+        let expanded = vec![
+            ToolInsert {
+                name: "read".into(),
+                description: None,
+                input_schema: None,
+            },
+            ToolInsert {
+                name: "delete".into(),
+                description: None,
+                input_schema: None,
+            },
+        ];
+        repo.replace_tools_for_server("server-1", &expanded)
+            .unwrap();
+        let a = repo.find_by_profile_id("agent-a").unwrap();
+        let b = repo.find_by_profile_id("agent-b").unwrap();
+        assert!(!a[0].disabled_tools.contains(&"read".to_string()));
+        assert!(a[0].disabled_tools.contains(&"delete".to_string()));
+        assert!(b[0].disabled_tools.contains(&"read".to_string()));
+        assert!(b[0].disabled_tools.contains(&"delete".to_string()));
+        repo.replace_tools_for_server("server-1", &expanded)
+            .unwrap();
+        assert_eq!(
+            repo.find_by_profile_id("agent-a").unwrap()[0].disabled_tools,
+            vec!["delete"]
+        );
     }
 
     #[test]
