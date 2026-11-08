@@ -216,11 +216,16 @@ fn deterministic_rank<'a>(
             let (matched, score) = relevance(entry, &terms);
             (entry, matched, score)
         })
-        .filter(|(_, matched, _)| terms.is_empty() || *matched > 0)
         .collect();
 
-    if !terms.is_empty() && ranked.iter().any(|(_, matched, _)| *matched == terms.len()) {
-        ranked.retain(|(_, matched, _)| *matched == terms.len());
+    if !terms.is_empty() {
+        if ranked.iter().any(|(_, matched, _)| *matched == terms.len()) {
+            ranked.retain(|(_, matched, _)| *matched == terms.len());
+        } else if ranked.iter().any(|(_, matched, _)| *matched > 0) {
+            ranked.retain(|(_, matched, _)| *matched > 0);
+        }
+        // If no words match, fall back to the authorized, server-filtered
+        // catalog. Do not infer unavailability from an unfamiliar query.
     }
     ranked.sort_by(|a, b| {
         b.1.cmp(&a.1)
@@ -500,6 +505,31 @@ mod tests {
         );
         assert_eq!(hits, 2);
         assert_eq!(result["tools"][0]["name"], "alpha__search_pages");
+    }
+
+    #[test]
+    fn unfamiliar_query_falls_back_to_authorized_catalog_and_server_filter() {
+        // The caller supplies only profile-authorized tools.
+        let catalog = vec![
+            entry("list_pages", Some("Enumerate pages")),
+            ToolCatalogEntry {
+                server_id: "beta-id".into(),
+                server_name: "Beta".into(),
+                exposed_name: "beta__read_data".into(),
+                ..entry("read_data", Some("Read data"))
+            },
+        ];
+        let (result, hits) = search_catalog(
+            &catalog,
+            &json!({"query": "unrecognizedlexicalphrase", "server": "Beta"}),
+            &HashMap::new(),
+        );
+        assert_eq!(hits, 1);
+        assert_eq!(result["tools"][0]["name"], "beta__read_data");
+        assert!(!result.to_string().contains("alpha__list_pages"));
+        let (empty, empty_hits) = search_catalog(&[], &json!({"query": "any"}), &HashMap::new());
+        assert_eq!(empty_hits, 0);
+        assert!(empty["tools"].as_array().unwrap().is_empty());
     }
 
     #[test]
