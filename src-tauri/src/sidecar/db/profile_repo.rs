@@ -102,6 +102,21 @@ fn map_profile(row: &rusqlite::Row<'_>) -> rusqlite::Result<Profile> {
     })
 }
 
+// When assigning a previously discovered server, require an explicit tool
+// approval rather than silently granting all of its existing upstream tools.
+// Discovery subsequently adds any *new* names to disabled_tools as well.
+fn initially_disabled_tools(conn: &Connection, server_id: &str) -> Result<String, String> {
+    let mut stmt = conn
+        .prepare("SELECT tool_name FROM tool_discoveries WHERE server_id = ?1 ORDER BY tool_name")
+        .map_err(|e| e.to_string())?;
+    let names = stmt
+        .query_map([server_id], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&names).map_err(|e| e.to_string())
+}
+
 fn write_profile_server(
     conn: &Connection,
     profile_id: &str,
@@ -112,6 +127,14 @@ fn write_profile_server(
         rusqlite::params![profile_id, item.server_id],
         |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)),
     ).optional().map_err(|e| e.to_string())?;
+    let existing = match existing {
+        Some(state) => Some(state),
+        None => Some((
+            1,
+            initially_disabled_tools(conn, &item.server_id)?,
+            "[]".into(),
+        )),
+    };
     let (enabled, disabled, pinned) = resolve_profile_server_state(
         existing,
         item.enabled,
@@ -314,6 +337,18 @@ impl<'a> ProfileRepository<'a> {
         )?;
 
         let had_existing = existing.is_some();
+        let existing = match existing {
+            Some(state) => Some(state),
+            None => Some((
+                1,
+                self.db.query_all(
+                    "SELECT tool_name FROM tool_discoveries WHERE server_id = ?1 ORDER BY tool_name",
+                    &[&server_id],
+                    |row| row.get::<_, String>(0),
+                ).and_then(|names| serde_json::to_string(&names).map_err(|e| e.to_string()))?,
+                "[]".to_string(),
+            )),
+        };
         let (final_enabled, final_tools, final_pinned) =
             resolve_profile_server_state(existing, enabled, disabled_tools, None);
 
@@ -472,6 +507,70 @@ mod tests {
         std::env::temp_dir()
             .join(format!("moor-profile-{test_name}-{timestamp}"))
             .join("moor.db")
+    }
+
+    #[test]
+    fn new_profile_assignments_deny_existing_discovered_tools_until_approved() {
+        let db_path = temp_db_path("deny-assignment");
+        std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let db = Database::open(&db_path).unwrap();
+        db.run_migrations().unwrap();
+        let repo = ProfileRepository::new(&db);
+        let profile = repo.create("Restricted").unwrap();
+        db.run(
+            "INSERT INTO mcp_servers (id, name, connection_type, created_at, updated_at) VALUES ('srv', 'Test', 'stdio', '2026-01-01', '2026-01-01')",
+            &[],
+        ).unwrap();
+        for name in ["read", "delete"] {
+            db.run(
+                "INSERT INTO tool_discoveries (server_id, tool_name, exposed_name, discovered_at) VALUES ('srv', ?1, ?1, '2026-01-01')",
+                &[&name],
+            ).unwrap();
+        }
+        let state = repo
+            .upsert_profile_server(&profile.id, "srv", Some(true), None)
+            .unwrap();
+        assert_eq!(state.disabled_tools, vec!["delete", "read"]);
+        // Existing state is retained when only the server toggle is updated.
+        let state = repo
+            .upsert_profile_server(&profile.id, "srv", Some(false), None)
+            .unwrap();
+        assert_eq!(state.disabled_tools, vec!["delete", "read"]);
+        // Explicit permission approval remains possible using the existing UI API.
+        let state = repo
+            .upsert_profile_server(&profile.id, "srv", Some(true), Some(&vec!["delete".into()]))
+            .unwrap();
+        assert_eq!(state.disabled_tools, vec!["delete"]);
+
+        let second = repo.create("Second").unwrap();
+        repo.upsert_profile_servers_batch(
+            &second.id,
+            &[ProfileServerUpsertInput {
+                server_id: "srv".into(),
+                enabled: Some(true),
+                disabled_tools: None,
+                pinned_tools: None,
+            }],
+        )
+        .unwrap();
+        let detail = repo.find_profile_servers(&second.id).unwrap();
+        assert_eq!(
+            detail[0].profile_server.disabled_tools,
+            vec!["delete", "read"]
+        );
+        repo.upsert_profile_servers_batch(
+            &second.id,
+            &[ProfileServerUpsertInput {
+                server_id: "srv".into(),
+                enabled: Some(true),
+                disabled_tools: Some(vec![]),
+                pinned_tools: None,
+            }],
+        )
+        .unwrap();
+        let detail = repo.find_profile_servers(&second.id).unwrap();
+        assert!(detail[0].profile_server.disabled_tools.is_empty());
+        let _ = std::fs::remove_dir_all(db_path.parent().unwrap());
     }
 
     #[test]
