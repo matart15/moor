@@ -369,6 +369,76 @@ mod recovery_tests {
     use super::*;
 
     #[tokio::test]
+    async fn paired_client_assignment_is_scoped_to_user_and_client() {
+        use crate::sidecar::db::profile_repo::ProfileRepository;
+        let dir = std::env::temp_dir().join(format!("moor-paired-scope-{}", uuid::Uuid::new_v4()));
+        let state = AppState::for_test(&dir);
+        let profiles = ProfileRepository::new(&state.db);
+        profiles.seed_default().unwrap();
+        let allowed = profiles.create("test-notion-profile").unwrap();
+        let isolated = profiles.create("test-isolated-profile").unwrap();
+        profiles
+            .update(
+                &allowed.id,
+                crate::sidecar::db::profile_repo::ProfileUpdate {
+                    exposure_mode: Some("curated"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        settings::update_settings(
+            &state.db,
+            json!({"bridge": {"paired": true, "agentProfiles": {
+                "owner:client-a": allowed.id,
+                "owner:client-b": isolated.id
+            }}}),
+        )
+        .unwrap();
+
+        for (client, expects_curated) in [("client-a", true), ("client-b", false)] {
+            let response = execute(
+                state.clone(),
+                &json!({
+                    "userId": "owner", "clientId": client,
+                    "profileId": "invalid-override",
+                    "rpcJson": r#"{"jsonrpc":"2.0","id":21,"method":"tools/list"}"#
+                }),
+            )
+            .await;
+            let names = response["result"]["tools"].as_array().unwrap();
+            assert_eq!(
+                names.iter().any(|tool| tool["name"] == "moor_search_tools"),
+                expects_curated,
+                "paired request used wrong profile: {client}: {response}"
+            );
+        }
+        for (user, client) in [("attacker", "client-a"), ("owner", "unassigned")] {
+            let response = execute(
+                state.clone(),
+                &json!({
+                    "userId": user, "clientId": client,
+                    "profileId": allowed.id,
+                    "rpcJson": r#"{"jsonrpc":"2.0","id":22,"method":"tools/list"}"#
+                }),
+            )
+            .await;
+            assert_eq!(
+                response["error"]["code"], -32003,
+                "{user}:{client}: {response}"
+            );
+        }
+        let response = execute(state, &json!({
+            "userId": "owner", "clientId": "client-b",
+            "rpcJson": r#"{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"notion__notion-search","arguments":{"query":"project"}}}"#
+        })).await;
+        assert!(
+            response.get("error").is_some(),
+            "ungranted Notion tool was callable: {response}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn unknown_paired_client_is_denied_without_falling_back_to_active_profile() {
         let dir = std::env::temp_dir().join(format!("moor-paired-test-{}", uuid::Uuid::new_v4()));
         let state = AppState::for_test(&dir);
