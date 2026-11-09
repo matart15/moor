@@ -79,6 +79,8 @@ pub struct BridgeSettings {
     pub enabled: bool,
     pub deployment_url: String,
     #[serde(default)]
+    pub base_mcp_url: String,
+    #[serde(default)]
     pub paired: bool,
     #[serde(default)]
     pub agent_profiles: std::collections::HashMap<String, String>,
@@ -90,6 +92,7 @@ pub fn default_settings() -> Settings {
         bridge: BridgeSettings {
             enabled: false,
             deployment_url: String::new(),
+            base_mcp_url: String::new(),
             paired: false,
             agent_profiles: std::collections::HashMap::new(),
         },

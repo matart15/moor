@@ -128,9 +128,13 @@ export function Servers() {
   const [showAdd, setShowAdd] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const externalServers = useMemo(
+    () => servers.filter((server) => server.name !== "moor_base_mcp"),
+    [servers],
+  );
   const filteredServers = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
-    return servers.filter((server) => {
+    return externalServers.filter((server) => {
       if (statusFilter !== "all" && server.status !== statusFilter) return false;
       return (
         !query ||
@@ -139,7 +143,7 @@ export function Servers() {
         )
       );
     });
-  }, [servers, search, statusFilter]);
+  }, [externalServers, search, statusFilter]);
   const isFiltered = search.trim().length > 0 || statusFilter !== "all";
   const [showJsonImport, setShowJsonImport] = useState(false);
   const [showAdapters, setShowAdapters] = useState(false);
@@ -252,7 +256,7 @@ export function Servers() {
           <option value="starting">{t("Starting")}</option>
         </select>
         <span className="text-xs text-[var(--fg-45)]" aria-live="polite">
-          {filteredServers.length} / {servers.length}
+          {filteredServers.length} / {externalServers.length}
         </span>
       </div>
 
@@ -274,7 +278,7 @@ export function Servers() {
       <div className="space-y-2">
         {loading ? (
           <PageLoading message={t("Loading servers...")} />
-        ) : servers.length === 0 ? (
+        ) : externalServers.length === 0 ? (
           <button
             onClick={() => setShowAdd(true)}
             className={cn(

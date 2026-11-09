@@ -1,5 +1,4 @@
 use crate::sidecar::{
-    db::server_repo::ServerRepository,
     http::AppState,
     mcp::{jsonrpc, server},
     services::settings,
@@ -108,16 +107,16 @@ fn paired_secret() -> Result<String, String> {
     Ok(secret)
 }
 
+pub const BASE_AUTH_ID: &str = "base_oauth_connector";
+
 async fn base_access_token(state: &AppState) -> Result<String, String> {
-    let server = ServerRepository::new(&state.db)
-        .find_all()?
-        .into_iter()
-        .find(|s| s.name == "moor_base_mcp" && s.connection_type == "http")
-        .ok_or("Register and authorize moor_base_mcp first")?;
-    let url = server.url.ok_or("Base MCP URL missing")?;
+    let url = settings::get_settings(&state.db)?.bridge.base_mcp_url;
+    if url.is_empty() {
+        return Err("Configure the Base OAuth URL first".into());
+    }
     let authorization = state.server_manager.authorization();
     let provider = authorization
-        .credential_provider(&server.id, &url)
+        .credential_provider(BASE_AUTH_ID, &url)
         .await?
         .ok_or("Base MCP OAuth authorization required")?;
     let headers = provider

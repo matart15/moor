@@ -82,7 +82,8 @@ fn load_profile_tools(
          LEFT JOIN profile_servers ps ON ps.profile_id = p.id
          LEFT JOIN mcp_servers ms ON ms.id = ps.server_id
          LEFT JOIN tool_discoveries td ON td.server_id = ms.id
-         WHERE (?1 IS NULL AND p.is_active = 1) OR p.id = ?1
+         WHERE ((?1 IS NULL AND p.is_active = 1) OR p.id = ?1)
+           AND (ms.name IS NULL OR ms.name != 'moor_base_mcp')
          ORDER BY ms.name ASC, td.tool_name ASC",
         &[&profile_id],
         |row| {

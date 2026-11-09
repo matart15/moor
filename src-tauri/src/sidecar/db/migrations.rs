@@ -165,12 +165,92 @@ pub fn run_migrations(db: &Database) -> Result<(), String> {
     ensure_column(db, "server_authorizations", "token_endpoint", "TEXT")?;
     ensure_column(db, "server_authorizations", "revocation_endpoint", "TEXT")?;
     ensure_column(db, "server_authorizations", "error_code", "TEXT")?;
+    // Built-in Base OAuth credentials are not an MCP tool server. Keep their
+    // metadata outside server_authorizations (whose FK cascades on server delete).
+    db.exec(
+        "CREATE TABLE IF NOT EXISTS base_connector_authorization (
+            server_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK(status IN ('required', 'authorized', 'error')),
+            issuer TEXT,
+            client_id TEXT,
+            client_secret_ref TEXT,
+            resource TEXT,
+            token_endpoint TEXT,
+            revocation_endpoint TEXT,
+            scopes TEXT NOT NULL DEFAULT '[]',
+            access_token_ref TEXT,
+            refresh_token_ref TEXT,
+            expires_at TEXT,
+            error_code TEXT,
+            error_message TEXT,
+            updated_at TEXT NOT NULL
+        )",
+    )?;
+    migrate_base_oauth(db)?;
     backfill_server_sort_order(db)?;
     normalize_audit_timestamps(db)?;
     // 版本号在列补齐之后才推进：迁移中途失败时下一次启动仍会重跑 ensure_column（幂等）。
-    db.exec("PRAGMA user_version = 7")?;
+    db.exec("PRAGMA user_version = 8")?;
 
     Ok(())
+}
+
+// Preserve the existing Keychain reference strings: copying token values into
+// SQLite or calling the ordinary server delete service would revoke the grant.
+fn migrate_base_oauth(db: &Database) -> Result<(), String> {
+    db.transaction(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT id, url FROM mcp_servers WHERE name = 'moor_base_mcp'")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        if rows.len() > 1 {
+            return Err("Duplicate Base OAuth servers; refusing to migrate".into());
+        }
+        let Some((id, url)) = rows.into_iter().next() else {
+            return Ok(());
+        };
+        let url = url.ok_or("Base OAuth server URL missing")?;
+        if !url.starts_with("https://") {
+            return Err("Base OAuth server URL must be HTTPS".into());
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value, updated_at)
+             VALUES ('bridge.baseMcpUrl', ?1, datetime('now'))",
+            rusqlite::params![serde_json::to_string(&url).map_err(|e| e.to_string())?],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO base_connector_authorization (
+                server_id, status, issuer, client_id, client_secret_ref, resource,
+                token_endpoint, revocation_endpoint, scopes, access_token_ref,
+                refresh_token_ref, expires_at, error_code, error_message, updated_at
+            )
+            SELECT 'base_oauth_connector', status, issuer, client_id, client_secret_ref,
+                   resource, token_endpoint, revocation_endpoint, scopes, access_token_ref,
+                   refresh_token_ref, expires_at, error_code, error_message, updated_at
+            FROM server_authorizations WHERE server_id = ?1",
+            rusqlite::params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        // Preserve audit events while removing a now-invalid server FK.
+        conn.execute(
+            "UPDATE audit_logs SET server_id = NULL WHERE server_id = ?1",
+            rusqlite::params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM mcp_servers WHERE id = ?1",
+            rusqlite::params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })
 }
 
 fn normalize_audit_timestamps(db: &Database) -> Result<(), String> {
@@ -266,6 +346,73 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("moor-migrations-{ts}-{}.db", uuid::Uuid::new_v4()));
         Database::open(&path).expect("open db")
+    }
+
+    #[test]
+    fn base_oauth_migrates_without_dropping_keychain_references() {
+        let db = temp_db();
+        run_migrations(&db).unwrap();
+        db.exec(
+            "INSERT INTO mcp_servers
+                (id, name, connection_type, url, created_at, updated_at)
+             VALUES ('legacy-base', 'moor_base_mcp', 'http',
+                     'https://example.convex.site/mcp', 'now', 'now');
+             INSERT INTO server_authorizations
+                (server_id, status, resource, scopes, access_token_ref,
+                 refresh_token_ref, updated_at)
+             VALUES ('legacy-base', 'authorized', 'https://example.convex.site/mcp',
+                     '[\"mcp:write\"]', 'oauth:legacy-base:access',
+                     'oauth:legacy-base:refresh', 'now');
+             INSERT INTO audit_logs (id, timestamp, server_id, tool_name)
+             VALUES ('old-audit', '2026-11-01T00:00:00Z',
+                     'legacy-base', 'project_list');",
+        )
+        .unwrap();
+        run_migrations(&db).unwrap();
+        run_migrations(&db).unwrap(); // Idempotent after the server is gone.
+
+        let old = db
+            .query_one(
+                "SELECT id FROM mcp_servers WHERE id='legacy-base'",
+                &[],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap();
+        assert!(old.is_none());
+        let refs = db
+            .query_one(
+                "SELECT access_token_ref, refresh_token_ref FROM base_connector_authorization
+             WHERE server_id='base_oauth_connector'",
+                &[],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            refs,
+            (
+                "oauth:legacy-base:access".into(),
+                "oauth:legacy-base:refresh".into()
+            )
+        );
+        let url = db
+            .query_one(
+                "SELECT value FROM settings WHERE key='bridge.baseMcpUrl'",
+                &[],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(url, "\"https://example.convex.site/mcp\"");
+        let audit = db
+            .query_one(
+                "SELECT tool_name, server_id FROM audit_logs WHERE id='old-audit'",
+                &[],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(audit, ("project_list".into(), None));
     }
 
     #[test]

@@ -548,8 +548,13 @@ impl ServerAuthorization {
             self.emit_snapshot(server_id).await?;
             return Err("System credential store is unavailable".into());
         }
+        let table = if server_id == crate::sidecar::base_connector::BASE_AUTH_ID {
+            "base_connector_authorization"
+        } else {
+            "server_authorizations"
+        };
         self.db.run(
-            "DELETE FROM server_authorizations WHERE server_id = ?1",
+            &format!("DELETE FROM {table} WHERE server_id = ?1"),
             &[&server_id],
         )?;
         self.save(server_id, &AuthorizationRecord::required())?;
@@ -1044,10 +1049,20 @@ impl ServerAuthorization {
             };
             (record.client_id.clone(), client_secret)
         };
-        let server = ServerRepository::new(&self.db)
-            .find_by_id(server_id)?
-            .ok_or("Server not found")?;
-        let server_url = server.url.ok_or("OAuth requires an HTTP Server URL")?;
+        let server_url = if server_id == crate::sidecar::base_connector::BASE_AUTH_ID {
+            crate::sidecar::services::settings::get_settings(&self.db)?
+                .bridge
+                .base_mcp_url
+        } else {
+            ServerRepository::new(&self.db)
+                .find_by_id(server_id)?
+                .ok_or("Server not found")?
+                .url
+                .ok_or("OAuth requires an HTTP Server URL")?
+        };
+        if server_url.is_empty() {
+            return Err("Configure the Base OAuth URL first".into());
+        }
         self.discoveries
             .lock()
             .await
@@ -1414,13 +1429,9 @@ impl ServerAuthorization {
         if lifecycle.deleting || lifecycle.generation != generation {
             return Err("OAuth authorization was superseded".into());
         }
-        let server = ServerRepository::new(&self.db)
-            .find_by_id(server_id)?
-            .ok_or("Server not found")?;
-        let current = server
-            .url
-            .as_deref()
-            .and_then(|url| Url::parse(url).ok())
+        let url = self.auth_server_url(server_id)?;
+        let current = Url::parse(&url)
+            .ok()
             .and_then(|url| canonical_resource(&url).ok());
         if current.as_deref() != Some(resource) {
             return Err("OAuth resource changed".into());
@@ -1428,11 +1439,25 @@ impl ServerAuthorization {
         Ok(())
     }
 
-    fn ensure_server_url(&self, server_id: &str, server_url: &str) -> Result<(), String> {
-        let server = ServerRepository::new(&self.db)
+    fn auth_server_url(&self, server_id: &str) -> Result<String, String> {
+        if server_id == crate::sidecar::base_connector::BASE_AUTH_ID {
+            let url = crate::sidecar::services::settings::get_settings(&self.db)?
+                .bridge
+                .base_mcp_url;
+            if url.is_empty() {
+                return Err("Configure the Base OAuth URL first".into());
+            }
+            return Ok(url);
+        }
+        ServerRepository::new(&self.db)
             .find_by_id(server_id)?
-            .ok_or("Server not found")?;
-        if server.url.as_deref() != Some(server_url) {
+            .ok_or("Server not found")?
+            .url
+            .ok_or("OAuth requires an HTTP Server URL".into())
+    }
+
+    fn ensure_server_url(&self, server_id: &str, server_url: &str) -> Result<(), String> {
+        if self.auth_server_url(server_id)? != server_url {
             return Err("OAuth resource changed".into());
         }
         Ok(())
@@ -1482,8 +1507,13 @@ impl ServerAuthorization {
     }
 
     fn load(&self, server_id: &str) -> Result<Option<AuthorizationRecord>, String> {
+        let table = if server_id == crate::sidecar::base_connector::BASE_AUTH_ID {
+            "base_connector_authorization"
+        } else {
+            "server_authorizations"
+        };
         self.db.query_one(
-            "SELECT status, issuer, client_id, client_secret_ref, resource, token_endpoint, revocation_endpoint, scopes, access_token_ref, refresh_token_ref, expires_at, error_code, error_message FROM server_authorizations WHERE server_id = ?1",
+            &format!("SELECT status, issuer, client_id, client_secret_ref, resource, token_endpoint, revocation_endpoint, scopes, access_token_ref, refresh_token_ref, expires_at, error_code, error_message FROM {table} WHERE server_id = ?1"),
             &[&server_id],
             |row| {
                 let scopes: String = row.get(7)?;
@@ -1509,8 +1539,13 @@ impl ServerAuthorization {
     fn save(&self, server_id: &str, record: &AuthorizationRecord) -> Result<(), String> {
         let scopes = serde_json::to_string(&record.scopes).map_err(|error| error.to_string())?;
         let now = Utc::now().to_rfc3339();
+        let table = if server_id == crate::sidecar::base_connector::BASE_AUTH_ID {
+            "base_connector_authorization"
+        } else {
+            "server_authorizations"
+        };
         self.db.run(
-            "INSERT INTO server_authorizations (server_id, status, issuer, client_id, client_secret_ref, resource, token_endpoint, revocation_endpoint, scopes, access_token_ref, refresh_token_ref, expires_at, error_code, error_message, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) ON CONFLICT(server_id) DO UPDATE SET status = excluded.status, issuer = excluded.issuer, client_id = excluded.client_id, client_secret_ref = excluded.client_secret_ref, resource = excluded.resource, token_endpoint = excluded.token_endpoint, revocation_endpoint = excluded.revocation_endpoint, scopes = excluded.scopes, access_token_ref = excluded.access_token_ref, refresh_token_ref = excluded.refresh_token_ref, expires_at = excluded.expires_at, error_code = excluded.error_code, error_message = excluded.error_message, updated_at = excluded.updated_at",
+            &format!("INSERT INTO {table} (server_id, status, issuer, client_id, client_secret_ref, resource, token_endpoint, revocation_endpoint, scopes, access_token_ref, refresh_token_ref, expires_at, error_code, error_message, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) ON CONFLICT(server_id) DO UPDATE SET status = excluded.status, issuer = excluded.issuer, client_id = excluded.client_id, client_secret_ref = excluded.client_secret_ref, resource = excluded.resource, token_endpoint = excluded.token_endpoint, revocation_endpoint = excluded.revocation_endpoint, scopes = excluded.scopes, access_token_ref = excluded.access_token_ref, refresh_token_ref = excluded.refresh_token_ref, expires_at = excluded.expires_at, error_code = excluded.error_code, error_message = excluded.error_message, updated_at = excluded.updated_at"),
             &[
                 &server_id,
                 &record.status,

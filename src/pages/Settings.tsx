@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { ErrorBanner } from "@/components/shared/ErrorBanner";
 import { useSettings } from "@/hooks/useSettings";
 import { useProfiles } from "@/hooks/useProfiles";
+import { useServerAuthorization } from "@/hooks/useServerAuthorization";
 import { useLockedMutation } from "@/hooks/useLockedMutation";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -306,10 +307,13 @@ function AdvancedSection({
   const { t } = useTranslation();
   const { settings, updateSettings } = useSettings();
   const { profiles } = useProfiles();
+  const baseAuthorization = useServerAuthorization("base_oauth_connector", true);
+  const [baseAuthorizing, setBaseAuthorizing] = useState(false);
   const [localRetention, setLocalRetention] = useState(String(settings.advanced.logRetentionDays));
   const [localPort, setLocalPort] = useState(String(settings.advanced.sidecarPort));
   const [tokenVisible, setTokenVisible] = useState(false);
   const [bridgeUrl, setBridgeUrl] = useState(settings.bridge.deploymentUrl);
+  const [baseMcpUrl, setBaseMcpUrl] = useState(settings.bridge.baseMcpUrl);
   const [bridgeSecret, setBridgeSecret] = useState("");
   const [bridgeStatus, setBridgeStatus] = useState("Not configured");
   const [bridgeError, setBridgeError] = useState<string | null>(null);
@@ -421,7 +425,8 @@ function AdvancedSection({
   );
   useEffect(() => {
     setBridgeUrl(settings.bridge.deploymentUrl);
-  }, [settings.bridge.deploymentUrl]);
+    setBaseMcpUrl(settings.bridge.baseMcpUrl);
+  }, [settings.bridge.deploymentUrl, settings.bridge.baseMcpUrl]);
 
   const refreshBridgeStatus = useCallback(async () => {
     const runtime = await getApiRuntime();
@@ -467,7 +472,11 @@ function AdvancedSection({
         setBridgeSecret("");
       }
       await updateSettings({
-        bridge: { deploymentUrl: bridgeUrl.trim(), enabled: settings.bridge.enabled },
+        bridge: {
+          deploymentUrl: bridgeUrl.trim(),
+          baseMcpUrl: baseMcpUrl.trim(),
+          enabled: settings.bridge.enabled,
+        },
       });
       await refreshBridgeStatus();
     } catch (err) {
@@ -575,7 +584,7 @@ function AdvancedSection({
     <div className="space-y-4">
       <Card>
         <CardContent className="p-4 space-y-3">
-          <p className="font-headline text-sm text-cursor-dark">Base MCP Connector</p>
+          <p className="font-headline text-sm text-cursor-dark">Base OAuth Connector</p>
           <p className="font-body text-xs text-[var(--fg-45)]">
             Outbound Convex realtime connection. No Mac ports are exposed.
           </p>
@@ -585,12 +594,17 @@ function AdvancedSection({
             value={bridgeUrl}
             onChange={(e) => setBridgeUrl(e.target.value)}
           />
+          <Input
+            aria-label="Base MCP OAuth endpoint"
+            placeholder="https://your-base-deployment.convex.site/mcp"
+            value={baseMcpUrl}
+            onChange={(e) => setBaseMcpUrl(e.target.value)}
+          />
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-sm">Moor-managed OAuth pairing</p>
               <p className="text-xs text-[var(--fg-45)]">
-                Uses the authorized moor_base_mcp OAuth grant; no Base environment variables
-                required.
+                Authenticates Moor to Base without exposing Base as a third-party tool provider.
               </p>
             </div>
             <Switch
@@ -602,6 +616,31 @@ function AdvancedSection({
               }
             />
           </div>
+          {settings.bridge.paired && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs" role="status">
+                Base OAuth: {baseAuthorization.authorization?.state ?? "Not configured"}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!settings.bridge.baseMcpUrl || baseAuthorizing}
+                onClick={async () => {
+                  setBaseAuthorizing(true);
+                  onError(null);
+                  try {
+                    await baseAuthorization.start();
+                  } catch (error) {
+                    onError(getErrorMessage(error, "Failed to authorize Base"));
+                  } finally {
+                    setBaseAuthorizing(false);
+                  }
+                }}
+              >
+                Authorize Base
+              </Button>
+            </div>
+          )}
           {!settings.bridge.paired && (
             <Input
               aria-label="Connection Secret"

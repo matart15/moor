@@ -4,9 +4,9 @@ Built into the existing Rust/Tauri process; no additional daemon or public liste
 
 ## Moor-managed OAuth pairing (new build; production acceptance pending)
 
-Moor Dev can now pair with Base using the existing `moor_base_mcp` OAuth authorization, without requiring `MOOR_CONNECTION_SECRET` or `MOOR_AGENT_PROFILES` in Base. Base needs the new generic bridge code deployed once.
+Moor Dev can now pair with Base using the built-in `base_oauth_connector` authorization, without requiring `MOOR_CONNECTION_SECRET` or `MOOR_AGENT_PROFILES` in Base. Base needs the new generic bridge code deployed once.
 
-1. Authorize `moor_base_mcp` with the Base account used by the agent clients (requires the `mcp:write` scope).
+1. In **Settings → Advanced → Base OAuth Connector**, configure the Base MCP OAuth endpoint and authorize with the Base account used by the agent clients (requires the `mcp:write` scope).
 2. In **Settings → Advanced → Base MCP Connector**, enter the Base production Convex cloud URL, enable **Moor-managed OAuth pairing**, enable the connector, and restart Moor. A new random per-user connector secret is stored in macOS Keychain and registered through the existing Base OAuth grant.
 3. Each agent signs into Base through existing OAuth. The agent identity is forwarded to Moor; newly observed clients appear in connector settings. Assign the desired Moor profile there. Unassigned clients fail closed.
 4. Agent/profile/server assignments are changed only in Moor. Pairing renews every 30 minutes; Moor sends a heartbeat every 30 seconds, and Base stops forwarding remote tools after 90 seconds without one. The OAuth pairing lease expires after 90 minutes without renewal.
@@ -23,7 +23,7 @@ Base must independently authorize each user + OAuth client to the correct profil
 
 > **Development verification (2026-11-06):** The native Apple Silicon Moor Dev app successfully subscribed to Convex development, completed ping and tools/list, rejected invalid profiles/tools, and executed a read-only call through its OAuth-authenticated **moor_base_mcp** server to Base production (project_list). This does not establish production Base OAuth agent-to-profile routing or full permission enforcement.
 >
-> The existing **moor_base_mcp** server targets `https://mild-snail-669.convex.site/mcp` and uses its own OAuth authorization, distinct from the outbound connector secret stored in Keychain. Do not add a duplicate server.
+> On upgrade, the existing **moor_base_mcp** authorization is migrated into the built-in Base connector; the existing Keychain token references are preserved, and the obsolete MCP server registration is deleted atomically. The connector uses its own OAuth grant, distinct from the outbound connector secret stored in Keychain. Do not re-register Base as a tool server.
 >
 > Controller compose declares `127.0.0.1:8788:3000` for Local Coder MCP, but it is **not activated** in the running container. After a controlled restart, register the Local Coder MCP server as `http://127.0.0.1:8788/mcp/<token>`. Keep the token secret, expose no LAN port, and preserve the existing OpenAI tunnel until live production acceptance passes.
 
@@ -66,7 +66,7 @@ password repeatedly, even if **Always Allow** was previously selected.
 Prompts are per protected Keychain item and authorization, not a fixed count
 per configured MCP server.
 
-For stable app identity across future *local* builds, create a **self-signed
+For stable app identity across future _local_ builds, create a **self-signed
 Code Signing** certificate once using macOS **Keychain Access → Certificate
 Assistant → Create a Certificate**:
 
@@ -80,7 +80,7 @@ Assistant → Create a Certificate**:
    (the exact name should be listed). Then use the existing approved
    `nps local.installDev` workflow. The installer detects the identity and
    signs the staged app with the same certificate on each build.
-4. The *first* signed launch may still prompt for access to existing Keychain
+4. The _first_ signed launch may still prompt for access to existing Keychain
    items. Confirm the expected Moor Dev prompt and choose **Always Allow**.
    Subsequent builds with the unchanged certificate should retain that access.
 
@@ -123,7 +123,7 @@ The approved read-only `nps local.diagnoseMoor` workflow now collects only
 **aggregate** macOS `securityd`/Moor log categories for the previous three
 hours, not raw logs or credential data. Signature identity remained stable.
 The initial broad log filter produced false positives. A stricter run found
-seven partition-related *mentions* but **none referencing Moor on the same
+seven partition-related _mentions_ but **none referencing Moor on the same
 line**, and no explicit authorization-denial, signature-mismatch, or locked
 Keychain events. These observations **do not establish** a partition failure
 or explain the six observed password prompts. The diagnostic does not read

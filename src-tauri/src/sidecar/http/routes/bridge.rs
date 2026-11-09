@@ -15,6 +15,7 @@ pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/bridge", get(status))
         .route("/api/bridge/secret", post(save_secret))
+        .merge(super::server_authorization::base_connector_router())
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

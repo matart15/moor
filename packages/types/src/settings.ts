@@ -42,6 +42,7 @@ export interface AdvancedSettings {
 export interface BridgeSettings {
   enabled: boolean;
   deploymentUrl: string;
+  baseMcpUrl: string;
   paired: boolean;
   agentProfiles: Record<string, string>;
 }
@@ -66,7 +67,7 @@ export type SettingsUpdatePayload = {
 export function createDefaultSettings(): Settings {
   return {
     version: 1,
-    bridge: { enabled: false, deploymentUrl: "", paired: false, agentProfiles: {} },
+    bridge: { enabled: false, deploymentUrl: "", baseMcpUrl: "", paired: false, agentProfiles: {} },
     general: {
       autoStartOnLogin: false,
       autoStartServersOnLaunch: false,
