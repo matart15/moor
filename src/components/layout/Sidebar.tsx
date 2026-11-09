@@ -110,7 +110,7 @@ export function Sidebar() {
       </div>
 
       <div className="px-3 py-2 border-t border-[var(--fg-08)]">
-        <p className="font-mono text-[10px] text-[var(--fg-30)]">{`Moor v${__APP_VERSION__}`}</p>
+        <p className="font-mono text-[10px] text-[var(--fg-30)]">{`Moor Dev v${__APP_VERSION__} · ${__APP_COMMIT__}`}</p>
       </div>
     </aside>
   );
