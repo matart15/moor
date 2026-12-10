@@ -108,7 +108,7 @@ restore the old app if launch/health validation fails). It never changes
 signed with a local self-signed identity when configured (otherwise ad-hoc),
 not Apple Developer ID signed or notarized; only use trusted source.
 
-For **Mac Local Coder (Docker)**, the same NPS command must run via the existing
+Historical Mac Local Coder (Docker) procedure — not an active access path; Mac Studio is reserved for inference. A macOS native install requires a separately owner-approved host. Previously, the same NPS command ran via the existing
 Controller host gateway, not inside Linux. A Mac administrator must first
 review and run Controller's `scripts/internal/install-moor-dev-nps-gateway-macos.sh`
 to register the Moor project and update the scoped gateway policy. The gateway

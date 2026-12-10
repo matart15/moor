@@ -122,7 +122,9 @@ not stored in audit results. This code does not modify Base OAuth, bridge
 pairing, MCP-to-MCP transport, existing search/ranking modules or the native
 macOS installation.
 
-### Controller / Mac Local Coder approved CLI integration
+### Historical Controller / Mac Local Coder approved CLI integration
+
+The following records a former restricted integration, not a current access path. Mac Local Coder is retired. Do not re-enable it or substitute unrestricted Ubuntu Local Coder; a replacement restricted transport requires owner approval.
 
 Controller now includes a Docker-side, stdio `execute_approved_cli` MCP bridge
 (`tools/controller/scripts/internal/moor-approved-cli-mcp.py`) that invokes
