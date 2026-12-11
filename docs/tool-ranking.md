@@ -6,7 +6,7 @@ least two candidates match, Moor sends up to 40 authorized tool IDs, short
 names/descriptions and the search query to the Jev **typed Decisions API**:
 
 - Endpoint: `https://openrouter.ai/api/alpha/decisions`
-- Fixed Jev model: `typesafe/jev-1.13` (matching Base's `assistantFlowJev/provider.ts`)
+- Fixed Jev model: `typesafe/jev-1.13`
 - Questions: `rank_1`, `rank_2`, `rank_3`, each a constrained `choice` among
   authorized tool IDs. Jev does not execute tools or change permissions.
 - **No chat completions, general-purpose LLM model selection, or other LLM

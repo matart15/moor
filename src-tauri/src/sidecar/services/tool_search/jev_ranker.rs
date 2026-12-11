@@ -1,5 +1,5 @@
 //! Actual JEV typed decisions: no chat completion or general-purpose LLM.
-//! The contract mirrors Base's convex/integrations/assistantFlowJev/provider.ts.
+//! This client implements the typed Decisions API independently of retired Base AFC.
 use crate::sidecar::services::settings::AdvancedSettings;
 use crate::sidecar::services::tool_catalog::ToolCatalogEntry;
 use reqwest::{redirect::Policy, Client, StatusCode};
